@@ -88,6 +88,31 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
       src="https://static.cloudflareinsights.com/beacon.min.js"
       data-cf-beacon='{"token": "65ab85aff431429383216b23cb3c1acd"}'
     ></script>
+
+    {/* Google Analytics 4. Added 2026-12-01, before the first Google Ads
+        campaign for Avela. Cloudflare above counts visits but cannot tie a paid
+        click to a form submission, and that is the only number the ad spend
+        gets judged on. Property "Avela Travel" in the AMW Analytics account,
+        alongside Monkey Head 557086366 and Weddings Nosara G-QS6TKMJV76.
+
+        Production only. In dev this would send Pablo's own page loads to a
+        property that expects a handful of sessions a day, where a single fake
+        visitor is visible in the report. */}
+    {import.meta.env.PROD && (
+      <Fragment>
+        <script
+          is:inline
+          async
+          src="https://www.googletagmanager.com/gtag/js?id=G-ZERRFRYSQP"
+        ></script>
+        <script is:inline>
+          window.dataLayer = window.dataLayer || [];
+          function gtag(){'{'}dataLayer.push(arguments);{'}'}
+          gtag('js', new Date());
+          gtag('config', 'G-ZERRFRYSQP');
+        </script>
+      </Fragment>
+    )}
   </head>
   <body>
     <a href="#main" class="skip-link">Skip to content</a>

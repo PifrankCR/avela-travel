@@ -751,6 +751,18 @@ const villaOptions = villasByName.map((villa) => ({
       if (res.ok) {
         form.hidden = true;
         if (successMsg) successMsg.hidden = false;
+        // The one place an inquiry is confirmed. The form never changes URL, it
+        // hides itself and reveals the message above, so a thank-you-page goal
+        // would never fire and Google Ads would report zero forever. Named
+        // generate_lead to match Weddings Nosara, so the two read the same way
+        // in GA4. Guarded because gtag only loads in production.
+        if (typeof window.gtag === 'function') {
+          window.gtag('event', 'generate_lead', {
+            form_id: 'contact',
+            currency: 'USD',
+            value: 0,
+          });
+        }
       } else {
         fail();
       }
