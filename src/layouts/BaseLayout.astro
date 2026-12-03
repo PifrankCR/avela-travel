@@ -89,30 +89,33 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
       data-cf-beacon='{"token": "65ab85aff431429383216b23cb3c1acd"}'
     ></script>
 
-    {/* Google Analytics 4. Added 2026-12-01, before the first Google Ads
-        campaign for Avela. Cloudflare above counts visits but cannot tie a paid
-        click to a form submission, and that is the only number the ad spend
-        gets judged on. Property "Avela Travel" in the AMW Analytics account,
-        alongside Monkey Head 557086366 and Weddings Nosara G-QS6TKMJV76.
+    <!--
+      Google Analytics 4. Property "Avela Travel" in the AMW Analytics account,
+      alongside Monkey Head 557086366 and Weddings Nosara G-QS6TKMJV76.
+      Cloudflare above counts visits but cannot tie a paid click to a form
+      submission, and that is the only number the ad spend gets judged on.
 
-        Production only. In dev this would send Pablo's own page loads to a
-        property that expects a handful of sessions a day, where a single fake
-        visitor is visible in the report. */}
-    {import.meta.env.PROD && (
-      <Fragment>
-        <script
-          is:inline
-          async
-          src="https://www.googletagmanager.com/gtag/js?id=G-ZERRFRYSQP"
-        ></script>
-        <script is:inline>
-          window.dataLayer = window.dataLayer || [];
-          function gtag(){'{'}dataLayer.push(arguments);{'}'}
-          gtag('js', new Date());
-          gtag('config', 'G-ZERRFRYSQP');
-        </script>
-      </Fragment>
-    )}
+      Plain HTML on purpose, with no Astro expression anywhere in it. The first
+      version of this block wrapped the scripts in {import.meta.env.PROD && (...)}
+      and escaped the function braces as {'{'} and {'}'}. Astro did not evaluate
+      any of it: the condition shipped as visible text, the escaped braces shipped
+      literally and broke gtag with "arguments is not defined", and the whole
+      block landed outside </head>. It sat live and dead from 1 to 3 December.
+      The lesson is in how it passed review: the string G-ZERRFRYSQP was in the
+      HTML, so a grep said yes. Present is not firing. Check the network request.
+
+      Dev is excluded at runtime by hostname instead of at build time, so there
+      is no expression to misparse. Localhost page loads never reach the property.
+    -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-ZERRFRYSQP"></script>
+    <script is:inline>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() { dataLayer.push(arguments); }
+      gtag('js', new Date());
+      if (location.hostname === 'avelatravel.com') {
+        gtag('config', 'G-ZERRFRYSQP');
+      }
+    </script>
   </head>
   <body>
     <a href="#main" class="skip-link">Skip to content</a>
