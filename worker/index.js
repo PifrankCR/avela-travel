@@ -9,6 +9,20 @@
 // them open the same mailbox through Gmail's account switcher, so a reply by one
 // is visible to the other. Keep this a single address, that is the whole point.
 const TO = ['hello@avelatravel.com'];
+
+// Safety net added 2026-12-10. Delegated access to hello@ was returning
+// "Temporary Error (401)", so nobody could open the shared inbox at all, while
+// Resend kept reporting every inquiry as Delivered. Nothing was lost: the only
+// mail sent to hello@ after the 24 November migration was three of Pablo's own
+// tests. But a mailbox that accepts mail and refuses to open is a silent
+// failure, and the next one through it would have been a real client.
+//
+// Blind copies on purpose. The inquiry still reads as one thread in hello@, and
+// a client who hits Reply All never sees these two addresses.
+//
+// Remove this once delegated access has held for a while. Until then it costs
+// two duplicate emails per inquiry, which is the cheaper of the two mistakes.
+const BCC = ['pablo@avelatravel.com', 'stacie@avelatravel.com'];
 const FROM = 'Avela Travel <hello@avelatravel.com>';
 
 const json = (obj, status = 200) =>
@@ -34,6 +48,7 @@ async function sendEmail(env, { subject, html, replyTo }) {
     body: JSON.stringify({
       from: FROM,
       to: TO,
+      bcc: BCC,
       subject,
       html,
       ...(replyTo ? { reply_to: replyTo } : {}),
