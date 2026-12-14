@@ -99,9 +99,13 @@ export const avelaVillas: Villa[] = [
 //      Vrbo listing (4049679) serves the same mark on all 30 of its photos,
 //      while Villaway only looks unmarked because its 974x558 banner crop cuts
 //      the corner off. The 65-photo local delivery is marked throughout.
-//      Tracked as decision F5, which is about asking Vacation Nosara for
-//      unwatermarked originals and written permission, or commissioning a
-//      new shoot.
+//      Tracked as decision F5. Pablo answered the permission half on
+//      2026-12-14: Avela may use Vacation Nosara photography. That does not
+//      unpublish-block or unblock Ocaso, because permission does not remove a
+//      mark burned into a JPEG. What is still missing is unwatermarked
+//      originals from Vacation Nosara, or a new shoot. Casa Arena, the other
+//      Vacation Nosara house, went live the same day on photos pulled clean
+//      from their Guesty engine: see src/data/vacation-nosara-villas.ts.
 //   2. The public listings contradict the facts below. They put the house at
 //      Playa Pelada, four minutes' walk from the beach, with 5 bathrooms. We
 //      published "Jungle setting, Nosara" and 4 bathrooms, and the
