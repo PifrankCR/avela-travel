@@ -1,16 +1,17 @@
 // The whole collection, assembled in one place.
 //
-// Four files hold the villas: one per partnership, plus the two Avela
+// Five files hold the villas: one per partnership, plus the two Avela
 // represents directly. Everything that needs the full list reads it from here
 // instead of spreading the arrays again: the collection grid on /villas, the
 // detail pages at /villas/[slug], and the villa dropdown on /contact. Add a
-// villa to any of the four and it appears in all three on the next build.
+// villa to any of the five and it appears in all three on the next build.
 
 import type { Villa } from './alba-villas';
 import { villas as albaVillas } from './alba-villas';
 import { bmVillas } from './bm-villas';
 import { wanderlustVillas } from './wanderlust-villas';
 import { avelaVillas } from './avela-villas';
+import { vacationNosaraVillas } from './vacation-nosara-villas';
 
 export type { Villa };
 
@@ -20,6 +21,7 @@ export const allVillas: Villa[] = [
   ...albaVillas,
   ...bmVillas,
   ...wanderlustVillas,
+  ...vacationNosaraVillas,
 ];
 
 // Alphabetical, for the places that show every villa as one flat list of
