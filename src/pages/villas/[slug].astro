@@ -14,18 +14,39 @@ export function getStaticPaths() {
 
 const { villa } = Astro.props;
 
-// Pre-optimized large renditions for the gallery switcher script.
+// Pre-optimized renditions for the gallery switcher script. The main <img> is
+// swapped by script, so the browser never gets to pick for itself at parse
+// time: every size has to be built here and handed over in a srcset.
+//
 // Never ask for more pixels than the source has. Wanderlust publishes its
 // photos at 1080px wide, and upscaling those to 2000 only ships a bigger,
 // softer file.
+const GALLERY_WIDTHS = [480, 720, 960, 1280, 1600, 2000];
+
+// Measured on the live page: the main frame is 327px wide on a 375px phone,
+// 676 at 768, 907 at 1024, and tops out at the 1320px container. Doubled for
+// retina that puts a phone on the 720 rendition. Before this it had no srcset
+// at all and every phone downloaded the same 2000px file as a desktop, which
+// on casa-arena averaged 375 KB a photo.
+const GALLERY_SIZES = '(min-width: 1500px) 1320px, 88vw';
+
 const gallery = await Promise.all(
   villa.gallery.map(async (p) => {
     const asset = villaImage(p.src);
-    const width = Math.min(2000, asset.width);
+    const cap = Math.min(2000, asset.width);
+    const widths = [...new Set([...GALLERY_WIDTHS.filter((w) => w < cap), cap])];
+    const renditions = await Promise.all(
+      widths.map(async (w) => ({
+        w,
+        src: (await getImage({ src: asset, width: w, format: 'webp', quality: 86 })).src,
+      }))
+    );
     return {
       ...p,
       asset,
-      large: (await getImage({ src: asset, width, format: 'webp', quality: 86 })).src,
+      // Fallback for anything that ignores srcset, and the URL the schema uses.
+      large: renditions[renditions.length - 1]!.src,
+      srcset: renditions.map((r) => `${r.src} ${r.w}w`).join(', '),
     };
   })
 );
@@ -103,9 +124,11 @@ const schema = {
       </div>
 
       <div class="villa-gallery-full reveal">
-        <div class="gallery-main" id={`${villa.slug}-main`}>
+        <div class="gallery-main" id={`${villa.slug}-main`} data-sizes={GALLERY_SIZES}>
           <img
             src={gallery[0]!.large}
+            srcset={gallery[0]!.srcset}
+            sizes={GALLERY_SIZES}
             alt={gallery[0]!.alt}
             class="gallery-main-img"
             fetchpriority="high"
@@ -124,6 +147,7 @@ const schema = {
               class={`gallery-thumb ${i === 0 ? 'active' : ''}`}
               data-gallery={villa.slug}
               data-src={photo.large}
+              data-srcset={photo.srcset}
               data-alt={photo.alt}
               aria-label={photo.alt}
               type="button"
@@ -254,7 +278,7 @@ const schema = {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    transition: opacity 0.3s;
+    transition: opacity 0.18s ease;
   }
   .gallery-nav {
     position: absolute;
@@ -467,9 +491,36 @@ const schema = {
 </style>
 
 <script>
+  // How long a photo may take before we dim the frame. Anything already in the
+  // cache decodes well inside this, so a warm switch shows no flicker at all.
+  const DIM_AFTER = 120;
+
   function thumbsFor(gallery: string) {
     return Array.from(document.querySelectorAll<HTMLElement>(`.gallery-thumb[data-gallery="${gallery}"]`));
   }
+
+  function sizesFor(gallery: string) {
+    return document.querySelector<HTMLElement>(`#${gallery}-main`)?.dataset.sizes ?? '';
+  }
+
+  // Pulls the exact rendition the main frame would choose into the browser
+  // cache, so stepping through the strip costs no network. Setting sizes and
+  // srcset before src is what makes the browser pick the same file.
+  const warmed = new Set<string>();
+  function warm(thumb: HTMLElement | undefined, gallery: string) {
+    const src = thumb?.dataset.src;
+    if (!thumb || !src || warmed.has(src)) return;
+    warmed.add(src);
+    const img = new Image();
+    img.sizes = sizesFor(gallery);
+    if (thumb.dataset.srcset) img.srcset = thumb.dataset.srcset;
+    img.src = src;
+  }
+
+  // One counter per gallery. Click the arrow twice while the first photo is
+  // still loading and the second click wins, so a fast run through the strip
+  // never lands on a stale photo that finished late.
+  const token: Record<string, number> = {};
 
   function activate(gallery: string, index: number) {
     const thumbs = thumbsFor(gallery);
@@ -477,26 +528,49 @@ const schema = {
     const n = thumbs.length;
     const i = ((index % n) + n) % n;
     const btn = thumbs[i]!;
-    const src = btn.dataset.src;
-    const alt = btn.dataset.alt;
     const mainImg = document.querySelector<HTMLImageElement>(`#${gallery}-main .gallery-main-img`);
+    const src = btn.dataset.src;
     if (!mainImg || !src) return;
-    const pre = new Image();
-    pre.src = src;
-    mainImg.style.opacity = '0';
-    let ready = false, faded = false;
-    const go = () => {
-      if (!ready || !faded) return;
-      mainImg.src = src;
-      if (alt) mainImg.alt = alt;
-      requestAnimationFrame(() => { mainImg.style.opacity = '1'; });
-    };
-    const markReady = () => { ready = true; go(); };
-    if (pre.decode) pre.decode().then(markReady).catch(markReady);
-    else { pre.onload = markReady; pre.onerror = markReady; }
-    setTimeout(() => { faded = true; go(); }, 220);
+
+    // The strip answers the click immediately, not when the photo arrives.
     thumbs.forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
+
+    const mine = (token[gallery] = (token[gallery] ?? 0) + 1);
+
+    const pre = new Image();
+    pre.sizes = sizesFor(gallery);
+    if (btn.dataset.srcset) pre.srcset = btn.dataset.srcset;
+    pre.src = src;
+
+    // Dim only if the photo actually makes us wait, and never to black. The old
+    // version sat on a fixed 220ms timer and then faded for another 300, so
+    // every switch cost 531ms measured even when nothing had to be downloaded,
+    // and a cold one showed an empty dark frame the whole time it loaded.
+    let settled = false;
+    const dim = window.setTimeout(() => {
+      if (!settled && token[gallery] === mine) mainImg.style.opacity = '0.3';
+    }, DIM_AFTER);
+
+    const swap = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(dim);
+      if (token[gallery] !== mine) return;
+      if (btn.dataset.srcset) mainImg.srcset = btn.dataset.srcset;
+      mainImg.sizes = sizesFor(gallery);
+      mainImg.src = src;
+      if (btn.dataset.alt) mainImg.alt = btn.dataset.alt;
+      mainImg.style.opacity = '1';
+      warm(thumbs[(i + 1) % n], gallery);
+      warm(thumbs[(i - 1 + n) % n], gallery);
+    };
+
+    if (pre.decode) pre.decode().then(swap).catch(swap);
+    else {
+      pre.onload = swap;
+      pre.onerror = swap;
+    }
   }
 
   function currentIndex(gallery: string) {
@@ -504,12 +578,26 @@ const schema = {
     return i < 0 ? 0 : i;
   }
 
+  // Hovering is warmed on a delay so sweeping the mouse across the strip does
+  // not start eighteen downloads. One timer for the whole strip: moving on
+  // cancels the one before it. Deliberately not wired to touch, where a tap is
+  // a click anyway and the data is the visitor's.
+  let hoverTimer: number | undefined;
+
   document.querySelectorAll<HTMLElement>('.gallery-thumb').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const gallery = btn.dataset.gallery;
-      if (!gallery) return;
-      activate(gallery, thumbsFor(gallery).indexOf(btn));
-    });
+    const gallery = btn.dataset.gallery;
+    if (!gallery) return;
+    btn.addEventListener('click', () => activate(gallery, thumbsFor(gallery).indexOf(btn)));
+    btn.addEventListener('focus', () => warm(btn, gallery));
+    btn.addEventListener(
+      'mouseenter',
+      () => {
+        clearTimeout(hoverTimer);
+        hoverTimer = window.setTimeout(() => warm(btn, gallery), 120);
+      },
+      { passive: true }
+    );
+    btn.addEventListener('mouseleave', () => clearTimeout(hoverTimer), { passive: true });
   });
 
   document.querySelectorAll<HTMLElement>('.gallery-nav').forEach((btn) => {
@@ -519,4 +607,24 @@ const schema = {
       activate(gallery, currentIndex(gallery) + Number(btn.dataset.dir));
     });
   });
+
+  // The two neighbours of the opening photo, once the page has gone quiet, so
+  // the first press of an arrow is instant. Two photos, not eighteen: the rest
+  // are warmed as the visitor walks the strip.
+  function warmNeighbours() {
+    document.querySelectorAll<HTMLElement>('.gallery-main').forEach((frame) => {
+      const gallery = frame.id.replace(/-main$/, '');
+      const thumbs = thumbsFor(gallery);
+      if (thumbs.length < 2) return;
+      const i = currentIndex(gallery);
+      warm(thumbs[(i + 1) % thumbs.length], gallery);
+      warm(thumbs[(i - 1 + thumbs.length) % thumbs.length], gallery);
+    });
+  }
+
+  if ('requestIdleCallback' in window) {
+    requestIdleCallback(warmNeighbours, { timeout: 2500 });
+  } else {
+    setTimeout(warmNeighbours, 1200);
+  }
 </script>
